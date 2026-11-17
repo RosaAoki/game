@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>TETRIS ★</title>
+<title>Nagameru 積みブロック ★</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:linear-gradient(180deg,#0a0a1a,#08080f);min-height:100vh;
@@ -82,7 +82,7 @@ h1{color:#FFD700;font-size:15px;letter-spacing:6px;margin-bottom:4px}
 </style>
 </head>
 <body>
-<h1>✦Nagameru TETRIS ✦</h1>
+<h1>✦Nagameru 積みブロック ✦</h1>
 <div class="subtitle">on the banks of Lethe</div>
 <div class="game-area">
   <div class="bwrap">
@@ -274,7 +274,7 @@ const stamp=(sh,x,y,c)=>sh.forEach((row,dy)=>row.forEach((v,dx)=>{
 /* ===== オートモード(自動プレイ) =====
    置き方(回転×横位置)を総当たりで試し、「積み上げの高さ」「穴の数」「表面のデコボコ」
    「消せるライン数」を重みづけして一番マシな置き方を選ぶ、よくあるヒューリスティック方式。
-   重みは定番の簡易Tetris AI(Yiyuan Lee氏の実装などで知られる)の値を採用。 */
+   重みは落ちものパズル用の定番の簡易AI(Yiyuan Lee氏の実装などで知られる)の値を採用。 */
 const fitsOn=(b,sh,x,y)=>sh.every((row,dy)=>row.every((v,dx)=>{
   if(!v)return true;const nx2=x+dx,ny=y+dy;
   if(nx2<0||nx2>=COLS||ny>=ROWS)return false;return ny<0||!b[ny][nx2];

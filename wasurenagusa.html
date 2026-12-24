@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>沈黙のわすれなぐさ</title>
+<style>
+:root{--bg0:#060a14;--bg1:#0c1424;--ink:#c9d6ee;--dim:#7385a6;--line:#1e2a44;--blue:#7fb2ff;--gold:#ffd86b}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg0);color:var(--ink);font-family:"Hiragino Sans","Noto Sans JP",system-ui,sans-serif;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#sky{position:fixed;inset:0;width:100%;height:100%;display:block}
+</style>
+<canvas id="sky" aria-label="沈黙のあいだに育つわすれなぐさ"></canvas>
+
+<style>
+#top{position:fixed;left:0;right:0;top:0;padding:14px 16px;display:flex;align-items:center;gap:10px;pointer-events:none}
+#top h1{font-size:13px;font-weight:500;letter-spacing:.12em;margin:0;color:var(--dim);flex:1}
+#state{font-size:12px;color:var(--dim);display:flex;align-items:center;gap:6px}
+#dot{width:7px;height:7px;border-radius:50%;background:#33405c;transition:background .4s,box-shadow .4s}
+#dot.voice{background:var(--gold);box-shadow:0 0 8px rgba(255,216,107,.6)}
+#dot.quiet{background:var(--blue);box-shadow:0 0 8px rgba(127,178,255,.6)}
+</style>
+<header id="top">
+  <h1>沈黙のわすれなぐさ</h1>
+  <div id="state"><span id="dot"></span><span id="stateText">待機中</span></div>
+</header>
+
+<style>
+#intro{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center;background:rgba(6,10,20,.72)}
+#intro p{margin:0;max-width:30em;font-size:14px;line-height:1.9;color:var(--ink)}
+#intro small{color:var(--dim);font-size:12px;line-height:1.8;max-width:30em}
+.btns{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.btn{border:1px solid #2c3d63;background:#101a30;border-radius:999px;padding:11px 22px;font-size:14px;cursor:pointer}
+.btn.main{background:#1b3566;border-color:#3d63ad;color:#eaf2ff}
+.btn:active{transform:translateY(1px)}
+#msg{color:#ffb9a8;font-size:12px;min-height:1.4em}
+[hidden]{display:none!important}
+</style>
+<section id="intro">
+  <p>黙っているあいだだけ、花が育ちます。<br>声がすると、育つのをやめて、ふわっと光ります。</p>
+  <div class="btns">
+    <button class="btn main" id="startBtn" type="button">マイクではじめる</button>
+    <button class="btn" id="demoBtn" type="button">デモを見る</button>
+  </div>
+  <div id="msg" role="status"></div>
+  <small>音は数値にしてすぐ捨てています。録音・保存・送信はしません。<br>画面を消すと止まるので、つけたまま置いてください。</small>
+</section>
+
+<style>
+#panel{position:fixed;left:0;right:0;bottom:0;padding:0 14px 12px;font-size:12px;color:var(--dim)}
+#panel details{background:rgba(9,14,26,.82);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+#panel summary{list-style:none;cursor:pointer;padding:10px 14px;display:flex;gap:10px;align-items:center}
+#panel summary::-webkit-details-marker{display:none}
+#tri{display:inline-block;transition:transform .25s;color:var(--blue)}
+details[open] #tri{transform:rotate(180deg)}
+#sum{flex:1;color:var(--ink);font-variant-numeric:tabular-nums}
+#now{font-variant-numeric:tabular-nums}
+#body{border-top:1px solid var(--line);padding:10px 14px 12px}
+#hist{margin:0;padding:0;list-style:none;max-height:34vh;overflow:auto;font-variant-numeric:tabular-nums;line-height:2;color:var(--ink)}
+#hist li{display:flex;gap:10px;border-bottom:1px dashed #18223a}
+#hist li span:first-child{color:var(--dim);min-width:2.2em;text-align:right}
+#hist .empty{color:var(--dim);border:0}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.row label{display:flex;gap:6px;align-items:center}
+.row select{background:#0e1629;border:1px solid var(--line);border-radius:6px;padding:3px 6px}
+.row input[type=range]{width:110px;accent-color:var(--blue)}
+#meter{flex:1;min-width:80px;height:4px;border-radius:2px;background:#16203a;position:relative;overflow:hidden}
+#meterFill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--blue)}
+#meterTh{position:absolute;top:-2px;bottom:-2px;width:1px;background:var(--gold);left:0}
+.mini{border:1px solid var(--line);background:#0e1629;border-radius:999px;padding:5px 12px;cursor:pointer;font-size:12px}
+</style>
+<footer id="panel" hidden>
+  <details id="det">
+    <summary><span id="tri">▽</span><span id="sum">沈黙 0回 ・ 合計 0:00 ・ 最長 0:00</span><span id="now"></span></summary>
+    <div id="body">
+      <ol id="hist"><li class="empty">まだ沈黙はありません</li></ol>
+      <div class="row">
+        <label>数える長さ
+          <select id="minDur"><option value="3">3秒から</option><option value="5">5秒から</option><option value="10" selected>10秒から</option><option value="30">30秒から</option></select>
+        </label>
+        <label>声の感度 <input id="sens" type="range" min="2" max="30" value="9"></label>
+        <div id="meter" title="いまの音量と、声と判定する線"><div id="meterFill"></div><div id="meterTh"></div></div>
+      </div>
+      <div class="row">
+        <label><input id="pinkSw" type="checkbox" checked style="accent-color:#ff9cc4"> 声のあいだ、粒をピンクに</label>
+        <button class="mini" id="copyBtn" type="button">履歴をコピー</button>
+        <button class="mini" id="stopBtn" type="button">おわる</button>
+        <span id="elapsed"></span>
+      </div>
+    </div>
+  </details>
+</footer>
+
+<script>
+(function(){
+'use strict';
+const $=id=>document.getElementById(id);
+const cv=$('sky'),cx=cv.getContext('2d');
+const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let W=0,H=0,DPR=1;
+function resize(){DPR=Math.min(window.devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;cx.setTransform(DPR,0,0,DPR,0,0)}
+addEventListener('resize',resize);resize();
+
+/* ---- 時計（デモは早回し） ---- */
+let speed=1,baseReal=performance.now(),baseVirt=Date.now();
+const clock=()=>baseVirt+(performance.now()-baseReal)*speed;
+function setSpeed(s){baseVirt=clock();baseReal=performance.now();speed=s}
+
+/* ---- 状態 ---- */
+const HANG=1500;          // 声が切れてから沈黙とみなすまで
+const flowers=[];         // {fx,fy,rot,s,e,born,glow,fade,active}
+const hist=[];            // {s,e}
+let running=false,mode=null,startedAt=0;
+let lastVoice=0,inSilence=false,cur=null,voicedRun=0,level=0,floor=0.02,voiceNow=false;
+let secMin=1,secTicks=0,mins=[];
+let audioCtx=null,analyser=null,stream=null,freq=null,tick=null,wake=null;
+
+const fmtClock=t=>{const d=new Date(t);return [d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':')};
+const fmtDur=ms=>{const s=Math.round(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const minDurMs=()=>(+$('minDur').value)*1000;
+const margin=()=>(+$('sens').value)/100;
+
+/* ---- 花の置き場所 ---- */
+const sizeOf=ms=>9+30*(1-Math.exp(-(ms/1000)/90));
+function area(){return {x0:50,y0:78,x1:W-50,y1:H-104}}
+function place(){
+  const a=area();let best=null,bestD=-1;
+  for(let i=0;i<70;i++){
+    const fx=Math.random(),fy=Math.random();
+    const x=a.x0+fx*(a.x1-a.x0),y=a.y0+fy*(a.y1-a.y0);
+    let d=1e9;
+    for(const f of flowers){const p=pos(f);const dd=Math.hypot(p.x-x,p.y-y)-sizeOf((f.e||clock())-f.s)-14;if(dd<d)d=dd}
+    if(d>bestD){bestD=d;best={fx,fy}}
+  }
+  return best;
+}
+function pos(f){const a=area();return {x:a.x0+f.fx*(a.x1-a.x0),y:a.y0+f.fy*(a.y1-a.y0)}}
+
+/* ---- 判定 ---- */
+function step(lv){
+  const now=clock();
+  level=lv;
+  // 部屋の静けさの基準：直近30秒でいちばん静かだった瞬間
+  secMin=Math.min(secMin,lv);
+  if(++secTicks>=20){mins.push(secMin);if(mins.length>30)mins.shift();secMin=1;secTicks=0}
+  const target=Math.min(secMin,...mins);
+  floor+=(target-floor)*0.2;
+  const th=floor+margin();
+  const voiced=lv>th;
+  voicedRun=voiced?Math.min(voicedRun+1,12):Math.max(voicedRun-1,0);
+  if(!inSilence){
+    if(voiced&&voicedRun>=2){lastVoice=now;voiceNow=true}
+    else if(now-lastVoice>HANG){
+      inSilence=true;voiceNow=false;
+      const p=place();
+      cur={fx:p.fx,fy:p.fy,rot:Math.random()*Math.PI*2,s:lastVoice,e:0,born:performance.now(),glow:0,fade:0,active:true};
+      flowers.push(cur);
+    }
+  }else if(voicedRun>=5){
+    const end=now-250*speed;
+    const dur=end-cur.s;
+    cur.active=false;cur.e=end;
+    if(dur>=minDurMs()){hist.push({s:cur.s,e:end});cur.glow=1;addHistRow(hist.length,hist[hist.length-1]);renderSum()}
+    else cur.fade=1;
+    cur=null;inSilence=false;lastVoice=now;voiceNow=true;
+  }
+  const m=$('meterFill'),t=$('meterTh');
+  m.style.width=Math.min(100,lv*100)+'%';t.style.left=Math.min(100,th*100)+'%';
+}
+
+/* ---- 表示 ---- */
+function renderSum(){
+  const total=hist.reduce((a,h)=>a+(h.e-h.s),0),mx=hist.reduce((a,h)=>Math.max(a,h.e-h.s),0);
+  $('sum').textContent='沈黙 '+hist.length+'回 ・ 合計 '+fmtDur(total)+' ・ 最長 '+fmtDur(mx);
+}
+function addHistRow(n,h){
+  const ol=$('hist');const em=ol.querySelector('.empty');if(em)em.remove();
+  const li=document.createElement('li'),a=document.createElement('span'),b=document.createElement('span');
+  a.textContent=n;b.textContent=fmtClock(h.s)+'–'+fmtClock(h.e)+'（'+Math.round((h.e-h.s)/1000)+'秒）';
+  li.append(a,b);ol.append(li);ol.scrollTop=ol.scrollHeight;
+}
+function histText(){return hist.map((h,i)=>(i+1)+'. '+fmtClock(h.s)+'–'+fmtClock(h.e)+'（'+Math.round((h.e-h.s)/1000)+'秒）').join('\n')}
+function renderState(){
+  const d=$('dot'),t=$('stateText');
+  if(!running){d.className='';t.textContent=hist.length?'おわり':'待機中';$('now').textContent='';return}
+  if(inSilence&&cur){d.className='quiet';t.textContent='沈黙';$('now').textContent='いま '+fmtDur(clock()-cur.s)}
+  else{d.className=voiceNow?'voice':'';t.textContent=voiceNow?'声':'…';$('now').textContent=''}
+  $('elapsed').textContent='計測 '+fmtDur(clock()-startedAt)+(mode==='demo'?'（デモ・早回し）':'');
+}
+
+/* ---- 描く ---- */
+const dust=Array.from({length:84},()=>({x:Math.random(),y:Math.random(),r:Math.random()*1.4+.5,v:Math.random()*.006+.002,a:Math.random()*.5+.2,ph:Math.random()*6.28,s:Math.random()*.8+.6}));
+function drawFlower(x,y,r,rot,open,glow,alpha){
+  if(alpha<=0)return;
+  cx.save();cx.globalAlpha=alpha;
+  const g=cx.createRadialGradient(x,y,0,x,y,r*2.8);
+  g.addColorStop(0,'rgba(150,190,255,'+(0.10+glow*0.55)+')');g.addColorStop(1,'rgba(150,190,255,0)');
+  cx.fillStyle=g;cx.beginPath();cx.arc(x,y,r*2.8,0,Math.PI*2);cx.fill();
+  const pr=r*0.52*open,pd=r*0.50*open;
+  for(let i=0;i<5;i++){
+    const a=rot+i*Math.PI*2/5,px=x+Math.cos(a)*pd,py=y+Math.sin(a)*pd;
+    const pg=cx.createRadialGradient(x,y,r*0.1,px,py,pr*1.15);
+    const l=Math.round(glow*45);
+    pg.addColorStop(0,'rgb('+(196+l/2)+','+(220+l/3)+',255)');
+    pg.addColorStop(1,'rgb('+(88+l)+','+(140+l)+','+(232+l/3)+')');
+    cx.fillStyle=pg;cx.beginPath();cx.arc(px,py,pr,0,Math.PI*2);cx.fill();
+  }
+  cx.fillStyle='rgba(250,252,255,'+(0.9*open)+')';cx.beginPath();
+  for(let i=0;i<10;i++){const a=rot+Math.PI/5+i*Math.PI/5,rr=(i%2?0.16:0.27)*r*open;cx.lineTo(x+Math.cos(a)*rr,y+Math.sin(a)*rr)}
+  cx.closePath();cx.fill();
+  cx.fillStyle='rgb(255,'+(214+Math.round(glow*30))+',100)';cx.beginPath();cx.arc(x,y,r*0.12*open+0.6,0,Math.PI*2);cx.fill();
+  cx.restore();
+}
+let lastFrame=performance.now(),pink=0;
+function frame(t){
+  const dt=Math.min(100,t-lastFrame);lastFrame=t;
+  const bg=cx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#060a14');bg.addColorStop(1,'#0c1424');
+  cx.fillStyle=bg;cx.fillRect(0,0,W,H);
+  const wantPink=(running&&voiceNow&&$('pinkSw').checked)?1:0;pink+=(wantPink-pink)*Math.min(1,dt/350);
+  const mx=(a,b)=>Math.round(a+(b-a)*pink),dc=mx(192,255)+','+mx(214,168)+','+mx(252,206),hc=mx(170,255)+','+mx(200,150)+','+mx(255,195);
+  for(const p of dust){if(!reduce){p.y-=p.v*dt/1000;if(p.y<0){p.y=1;p.x=Math.random()}}
+    const tw=reduce?1:0.7+0.3*Math.sin(t/1400*p.s+p.ph),al=p.a*tw,X=p.x*W+(reduce?0:Math.sin(t/5200+p.ph)*6),Y=p.y*H;
+    if(p.r>1.1){const hg=cx.createRadialGradient(X,Y,0,X,Y,p.r*4.5);hg.addColorStop(0,'rgba('+hc+','+(al*0.32)+')');hg.addColorStop(1,'rgba('+hc+',0)');cx.fillStyle=hg;cx.beginPath();cx.arc(X,Y,p.r*4.5,0,Math.PI*2);cx.fill()}
+    cx.fillStyle='rgba('+dc+','+al+')';cx.beginPath();cx.arc(X,Y,p.r,0,Math.PI*2);cx.fill()}
+  const now=clock();
+  const lastDone=(()=>{for(let i=flowers.length-1;i>=0;i--)if(!flowers[i].active&&!flowers[i].fade)return flowers[i];return null})();
+  for(let i=flowers.length-1;i>=0;i--){
+    const f=flowers[i],p=pos(f);
+    const dur=(f.active?now:f.e)-f.s;
+    const r=sizeOf(dur);
+    const age=(t-f.born)/1000;
+    let open=Math.min(1,0.35+age/3.5),alpha=Math.min(1,age/1.2),glow=f.glow;
+    if(f.active&&!reduce)glow=0.12+0.08*Math.sin(t/900);
+    if(!f.active&&f.glow>0){f.glow=Math.max(0,f.glow-dt/2600)}
+    if(f===lastDone&&voiceNow&&running&&!reduce){glow=Math.max(glow,0.10+Math.min(0.25,Math.max(0,level-floor)*1.6))}
+    if(f.fade>0){f.fade=Math.max(0,f.fade-dt/900);alpha*=f.fade;if(f.fade===0){flowers.splice(i,1);continue}}
+    if(!f.active&&!f.fade)alpha*=0.9;
+    drawFlower(p.x,p.y,r,f.rot,open,glow,alpha);
+  }
+  renderState();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* ---- マイク ---- */
+async function startMic(){
+  $('msg').textContent='';
+  try{
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('none');
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  }catch(e){
+    $('msg').textContent='ここではマイクが使えません。デモで見た目だけ確かめられます。';return;
+  }
+  audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+  try{if(audioCtx.state==='suspended')await audioCtx.resume()}catch(e){}
+  const src=audioCtx.createMediaStreamSource(stream);
+  analyser=audioCtx.createAnalyser();analyser.fftSize=2048;analyser.smoothingTimeConstant=0.5;
+  src.connect(analyser);freq=new Uint8Array(analyser.frequencyBinCount);
+  const hz=audioCtx.sampleRate/analyser.fftSize,lo=Math.max(1,Math.round(120/hz)),hi=Math.round(1500/hz);
+  begin('mic');
+  tick=setInterval(()=>{analyser.getByteFrequencyData(freq);let s=0;for(let i=lo;i<=hi;i++)s+=freq[i];step(s/((hi-lo+1)*255))},50);
+  try{if(navigator.wakeLock)wake=await navigator.wakeLock.request('screen')}catch(e){}
+}
+document.addEventListener('visibilitychange',async()=>{if(running&&mode==='mic'&&document.visibilityState==='visible'){try{if(navigator.wakeLock)wake=await navigator.wakeLock.request('screen')}catch(e){}}});
+
+/* ---- デモ（作りものの音） ---- */
+function startDemo(){
+  setSpeed(10);begin('demo');
+  const script=[[5,1],[14,0],[7,1],[42,0],[4,1],[95,0],[9,1],[6,0],[5,1],[180,0],[8,1],[28,0],[6,1]];
+  let i=0,until=clock()+script[0][0]*1000;
+  tick=setInterval(()=>{
+    if(clock()>until){i=(i+1)%script.length;until=clock()+script[i][0]*1000}
+    const v=script[i][1];step(v?0.22+Math.random()*0.25:0.02+Math.random()*0.02);
+  },50);
+}
+function begin(m){
+  mode=m;running=true;startedAt=clock();lastVoice=clock();inSilence=false;voicedRun=0;floor=0.02;cur=null;secMin=1;secTicks=0;mins=[];
+  $('intro').hidden=true;$('panel').hidden=false;
+  if(m==='demo'){$('minDur').value='3'}
+}
+function stop(){
+  if(!running)return;
+  if(cur){const end=clock();cur.active=false;cur.e=end;if(end-cur.s>=minDurMs()){hist.push({s:cur.s,e:end});addHistRow(hist.length,hist[hist.length-1]);renderSum()}else cur.fade=1;cur=null}
+  clearInterval(tick);tick=null;running=false;inSilence=false;voiceNow=false;
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+  if(audioCtx){audioCtx.close();audioCtx=null}
+  if(wake){try{wake.release()}catch(e){}wake=null}
+  $('det').open=true;$('stopBtn').textContent='おわりました';$('stopBtn').disabled=true;
+  $('elapsed').textContent='計測 '+fmtDur(clock()-startedAt)+(mode==='demo'?'（デモ・早回し）':'');
+  setSpeed(1);
+}
+$('startBtn').addEventListener('click',startMic);
+$('demoBtn').addEventListener('click',startDemo);
+$('stopBtn').addEventListener('click',stop);
+$('copyBtn').addEventListener('click',async()=>{
+  const b=$('copyBtn');
+  try{await navigator.clipboard.writeText(histText()||'沈黙なし');b.textContent='コピーしました'}catch(e){b.textContent='コピーできませんでした'}
+  setTimeout(()=>b.textContent='履歴をコピー',1600);
+});
+
+})();
+</script>
+</body>
+</html>

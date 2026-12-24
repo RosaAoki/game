@@ -26,10 +26,12 @@ button,select,input{font:inherit;color:inherit}
 #dot{width:7px;height:7px;border-radius:50%;background:#33405c;transition:background .4s,box-shadow .4s}
 #dot.voice{background:var(--gold);box-shadow:0 0 8px rgba(255,216,107,.6)}
 #dot.quiet{background:var(--blue);box-shadow:0 0 8px rgba(127,178,255,.6)}
+#top button{pointer-events:auto}
 </style>
 <header id="top">
   <h1>沈黙のわすれなぐさ</h1>
   <div id="state"><span id="dot"></span><span id="stateText">待機中</span></div>
+  <button class="mini" id="endTop" type="button" hidden>おわる</button>
 </header>
 
 <style>
@@ -120,6 +122,7 @@ const hist=[];            // {s,e}
 let running=false,mode=null,startedAt=0;
 let lastVoice=0,inSilence=false,cur=null,voicedRun=0,level=0,floor=0.02,voiceNow=false;
 let secMin=1,secTicks=0,mins=[];
+let paused=false,track=null;
 let audioCtx=null,analyser=null,stream=null,freq=null,tick=null,wake=null;
 
 const fmtClock=t=>{const d=new Date(t);return [d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':')};
@@ -175,6 +178,16 @@ function step(lv){
   m.style.width=Math.min(100,lv*100)+'%';t.style.left=Math.min(100,th*100)+'%';
 }
 
+/* ---- マイクが止められたとき：数えるのを中断する ---- */
+function setPaused(p){
+  if(p===paused||!running)return;
+  paused=p;const now=clock();
+  if(p){
+    if(cur){cur.active=false;cur.e=now;if(now-cur.s>=minDurMs()){hist.push({s:cur.s,e:now});cur.glow=1;addHistRow(hist.length,hist[hist.length-1]);renderSum()}else cur.fade=1;cur=null}
+    inSilence=false;voiceNow=false;voicedRun=0;
+  }else{lastVoice=now;secMin=1;secTicks=0;mins=[]}
+}
+
 /* ---- 表示 ---- */
 function renderSum(){
   const total=hist.reduce((a,h)=>a+(h.e-h.s),0),mx=hist.reduce((a,h)=>Math.max(a,h.e-h.s),0);
@@ -190,6 +203,7 @@ function histText(){return hist.map((h,i)=>(i+1)+'. '+fmtClock(h.s)+'–'+fmtClo
 function renderState(){
   const d=$('dot'),t=$('stateText');
   if(!running){d.className='';t.textContent=hist.length?'おわり':'待機中';$('now').textContent='';return}
+  if(paused){d.className='';t.textContent='マイク停止中';$('now').textContent='数えていません';return}
   if(inSilence&&cur){d.className='quiet';t.textContent='沈黙';$('now').textContent='いま '+fmtDur(clock()-cur.s)}
   else{d.className=voiceNow?'voice':'';t.textContent=voiceNow?'声':'…';$('now').textContent=''}
   $('elapsed').textContent='計測 '+fmtDur(clock()-startedAt)+(mode==='demo'?'（デモ・早回し）':'');
@@ -265,10 +279,11 @@ async function startMic(){
   src.connect(analyser);freq=new Uint8Array(analyser.frequencyBinCount);
   const hz=audioCtx.sampleRate/analyser.fftSize,lo=Math.max(1,Math.round(120/hz)),hi=Math.round(1500/hz);
   begin('mic');
-  tick=setInterval(()=>{analyser.getByteFrequencyData(freq);let s=0;for(let i=lo;i<=hi;i++)s+=freq[i];step(s/((hi-lo+1)*255))},50);
+  track=stream.getAudioTracks()[0];track.addEventListener('ended',()=>stop());
+  tick=setInterval(()=>{if(track)setPaused(track.muted||track.readyState!=='live'||audioCtx.state!=='running');if(paused)return;analyser.getByteFrequencyData(freq);let s=0;for(let i=lo;i<=hi;i++)s+=freq[i];step(s/((hi-lo+1)*255))},50);
   try{if(navigator.wakeLock)wake=await navigator.wakeLock.request('screen')}catch(e){}
 }
-document.addEventListener('visibilitychange',async()=>{if(running&&mode==='mic'&&document.visibilityState==='visible'){try{if(navigator.wakeLock)wake=await navigator.wakeLock.request('screen')}catch(e){}}});
+document.addEventListener('visibilitychange',async()=>{if(running&&mode==='mic'&&document.visibilityState==='visible'){try{if(audioCtx&&audioCtx.state!=='running')await audioCtx.resume()}catch(e){}try{if(navigator.wakeLock)wake=await navigator.wakeLock.request('screen')}catch(e){}}});
 
 /* ---- デモ（作りものの音） ---- */
 function startDemo(){
@@ -282,13 +297,13 @@ function startDemo(){
 }
 function begin(m){
   mode=m;running=true;startedAt=clock();lastVoice=clock();inSilence=false;voicedRun=0;floor=0.02;cur=null;secMin=1;secTicks=0;mins=[];
-  $('intro').hidden=true;$('panel').hidden=false;
+  $('intro').hidden=true;$('panel').hidden=false;$('endTop').hidden=false;paused=false;
   if(m==='demo'){$('minDur').value='3'}
 }
 function stop(){
   if(!running)return;
   if(cur){const end=clock();cur.active=false;cur.e=end;if(end-cur.s>=minDurMs()){hist.push({s:cur.s,e:end});addHistRow(hist.length,hist[hist.length-1]);renderSum()}else cur.fade=1;cur=null}
-  clearInterval(tick);tick=null;running=false;inSilence=false;voiceNow=false;
+  clearInterval(tick);tick=null;running=false;paused=false;track=null;$('endTop').hidden=true;inSilence=false;voiceNow=false;
   if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
   if(audioCtx){audioCtx.close();audioCtx=null}
   if(wake){try{wake.release()}catch(e){}wake=null}
@@ -299,6 +314,7 @@ function stop(){
 $('startBtn').addEventListener('click',startMic);
 $('demoBtn').addEventListener('click',startDemo);
 $('stopBtn').addEventListener('click',stop);
+$('endTop').addEventListener('click',stop);
 $('copyBtn').addEventListener('click',async()=>{
   const b=$('copyBtn');
   try{await navigator.clipboard.writeText(histText()||'沈黙なし');b.textContent='コピーしました'}catch(e){b.textContent='コピーできませんでした'}

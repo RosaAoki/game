@@ -91,7 +91,7 @@ details[open] #tri{transform:rotate(180deg)}
         <div id="meter" title="いまの音量と、声と判定する線"><div id="meterFill"></div><div id="meterTh"></div></div>
       </div>
       <div class="row">
-        <label><input id="pinkSw" type="checkbox" checked style="accent-color:#ff9cc4"> 声のあいだ、粒をピンクに</label>
+        <label><input id="pinkSw" type="checkbox" checked style="accent-color:#ff9cc4"> 声のあいだ、ピンクを混ぜる</label>
         <button class="mini" id="copyBtn" type="button">履歴をコピー</button>
         <button class="mini" id="stopBtn" type="button">おわる</button>
         <span id="elapsed"></span>
@@ -210,7 +210,7 @@ function renderState(){
 }
 
 /* ---- 描く ---- */
-const dust=Array.from({length:84},()=>({x:Math.random(),y:Math.random(),r:Math.random()*1.4+.5,v:Math.random()*.006+.002,a:Math.random()*.5+.2,ph:Math.random()*6.28,s:Math.random()*.8+.6}));
+const dust=Array.from({length:84},()=>({x:Math.random(),y:Math.random(),r:Math.random()*1.4+.5,v:Math.random()*.006+.002,a:Math.random()*.5+.2,ph:Math.random()*6.28,s:Math.random()*.8+.6,pk:false,pm:0}));
 function drawFlower(x,y,r,rot,open,glow,alpha){
   if(alpha<=0)return;
   cx.save();cx.globalAlpha=alpha;
@@ -237,9 +237,12 @@ function frame(t){
   const dt=Math.min(100,t-lastFrame);lastFrame=t;
   const bg=cx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#060a14');bg.addColorStop(1,'#0c1424');
   cx.fillStyle=bg;cx.fillRect(0,0,W,H);
-  const wantPink=(running&&voiceNow&&$('pinkSw').checked)?1:0;pink+=(wantPink-pink)*Math.min(1,dt/350);
-  const mx=(a,b)=>Math.round(a+(b-a)*pink),dc=mx(192,255)+','+mx(214,168)+','+mx(252,206),hc=mx(170,255)+','+mx(200,150)+','+mx(255,195);
+  const wantPink=(running&&voiceNow&&$('pinkSw').checked)?1:0;
+  // 声が始まるたびに、ピンクになる粒を選び直す（4つに1つくらい）
+  if(wantPink&&!pink){for(const p of dust)p.pk=Math.random()<0.24}
+  pink=wantPink;
   for(const p of dust){if(!reduce){p.y-=p.v*dt/1000;if(p.y<0){p.y=1;p.x=Math.random()}}
+    p.pm+=((pink&&p.pk?1:0)-p.pm)*Math.min(1,dt/(380*p.s));const k=p.pm,mx=(a,b)=>Math.round(a+(b-a)*k),dc=mx(192,255)+','+mx(214,150)+','+mx(252,198),hc=mx(170,255)+','+mx(200,130)+','+mx(255,185);
     const tw=reduce?1:0.7+0.3*Math.sin(t/1400*p.s+p.ph),al=p.a*tw,X=p.x*W+(reduce?0:Math.sin(t/5200+p.ph)*6),Y=p.y*H;
     if(p.r>1.1){const hg=cx.createRadialGradient(X,Y,0,X,Y,p.r*4.5);hg.addColorStop(0,'rgba('+hc+','+(al*0.32)+')');hg.addColorStop(1,'rgba('+hc+',0)');cx.fillStyle=hg;cx.beginPath();cx.arc(X,Y,p.r*4.5,0,Math.PI*2);cx.fill()}
     cx.fillStyle='rgba('+dc+','+al+')';cx.beginPath();cx.arc(X,Y,p.r,0,Math.PI*2);cx.fill()}

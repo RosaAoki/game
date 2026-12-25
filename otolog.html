@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>音の大きさログ</title>
+<style>
+:root{--bg:#0d1420;--panel:#162033;--line:#2a3a55;--ink:#e6edf7;--sub:#93a4bd;--blue:#7fb2ff;--pink:#ff8fb3;--warn:#ffd27a}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:720px;margin:0 auto;padding:16px 14px 48px}
+h1{font-size:20px;margin:6px 0 4px;font-weight:600}
+p{line-height:1.7;margin:8px 0}
+.sub{color:var(--sub);font-size:13px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0}
+button{font:inherit;color:var(--ink);background:#22314c;border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-height:44px}
+button.main{background:var(--blue);color:#0b1626;border-color:var(--blue);font-weight:600;width:100%;font-size:17px;padding:14px}
+button.stop{background:#3a2330;border-color:#6b3a4d}
+button:disabled{opacity:.45}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+select,input[type=text]{font:inherit;color:var(--ink);background:#0f1828;border:1px solid var(--line);border-radius:8px;padding:8px;min-height:40px}
+input[type=text]{flex:1;min-width:0}
+canvas{display:block;width:100%;height:220px;background:#0a101a;border-radius:10px}
+.big{font-size:34px;font-weight:600;font-variant-numeric:tabular-nums}
+.stat{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.stat div{background:#0f1828;border-radius:10px;padding:8px 4px}
+.stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.stat span{font-size:12px;color:var(--sub)}
+ol,ul{margin:6px 0;padding-left:1.4em}
+li{line-height:1.7;font-variant-numeric:tabular-nums}
+#state{font-size:13px;color:var(--sub)}
+#state.warn{color:var(--warn)}
+details{margin:8px 0}
+summary{cursor:pointer;padding:8px 0;color:var(--sub)}
+.hide{display:none}
+label{font-size:13px;color:var(--sub)}
+</style>
+</head>
+<body>
+<main>
+<h1>音の大きさログ</h1>
+<p class="sub">まわりの音の大きさを、時刻といっしょに線にします。</p>
+
+<div id="intro" class="panel">
+  <p>音は数値にして、すぐ捨てています。録音も送信もしません。残るのは「何時に、どのくらい大きかったか」の数字だけで、この端末の中に入ります。</p>
+  <p class="sub">数字は、この端末のマイクでの比べっこ用です（騒音計の値ではありません）。画面を消すと止まるので、つけたまま置いてください。毎回、同じ場所に同じ向きで置くと、比べやすくなります。</p>
+  <button id="startBtn" class="main">はじめる（マイクを使います）</button>
+  <p class="row" style="margin-top:10px"><button id="demoBtn">マイクなしで動きを見る</button></p>
+  <p id="err" class="sub"></p>
+</div>
+
+<div id="live" class="hide">
+  <div class="panel">
+    <div class="row" style="justify-content:space-between">
+      <div><span class="sub">いま（静かなときとの差）</span><div class="big" id="now">+0</div></div>
+      <div style="text-align:right"><div id="state">待機中</div><div class="sub" id="clock"></div></div>
+    </div>
+    <canvas id="cv" width="720" height="220"></canvas>
+    <div class="row" style="margin-top:8px">
+      <label>見る幅 <select id="win"><option value="60">1分</option><option value="300" selected>5分</option><option value="1800">30分</option><option value="0">全部</option></select></label>
+      <label>大きいとする線 <select id="margin"><option value="15">+15</option><option value="20" selected>+20</option><option value="25">+25</option><option value="30">+30</option></select></label>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="stat">
+      <div><b id="cnt">0</b><span>大きい音（回）</span></div>
+      <div><b id="tot">0:00</b><span>合計</span></div>
+      <div><b id="mx">–</b><span>最大</span></div>
+    </div>
+    <div class="row" style="margin-top:10px"><input id="memo" type="text" maxlength="30" placeholder="メモ（例：朝の台所）"></div>
+    <details open><summary>大きい音の一覧</summary><ol id="list"></ol><p id="none" class="sub">まだありません。</p></details>
+    <div class="row">
+      <button id="copyBtn">一覧をコピー</button>
+      <button id="stopBtn" class="stop">おわる</button>
+    </div>
+    <p id="copied" class="sub"></p>
+  </div>
+</div>
+
+<div class="panel">
+  <details id="pastWrap"><summary>これまで（この端末の中だけ）</summary>
+    <div id="past"></div>
+    <div class="row"><button id="clearPast">これまでを消す</button></div>
+  </details>
+</div>
+</main>
+
+<script>
+(function(){
+'use strict';
+const KEY='otolog:v1',KEEP=8,MAXSEC=3*3600,GAP=2;
+const $=id=>document.getElementById(id);
+let audioCtx=null,analyser=null,stream=null,track=null,buf=null,tick=null,wake=null;
+let running=false,mode='',t0=0,lastTick=0,secStart=0,secPeak=-100,secN=0,curDb=-100,paused=false;
+let series=[],events=[],cur=null,quiet=0,base=-60,viewing=null;
+
+const pad=n=>String(n).padStart(2,'0');
+const hms=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())};
+const hm=t=>{const d=new Date(t);return d.getHours()+':'+pad(d.getMinutes())};
+const md=t=>{const d=new Date(t);return (d.getMonth()+1)+'/'+d.getDate()};
+const dur=s=>Math.floor(s/60)+':'+pad(s%60);
+const margin=()=>+$('margin').value;
+
+function baseline(arr){
+  const v=arr.slice(-120).filter(x=>x!==null);
+  if(!v.length)return -60;
+  const s=v.slice().sort((a,b)=>a-b);
+  return s[Math.floor(s.length*0.2)];
+}
+function closeEvent(){
+  if(!cur)return;
+  events.push({s:cur.s,d:cur.last-cur.i0+1,p:Math.round(cur.p)});
+  cur=null;renderList();
+}
+function onSecond(peak,tsec){
+  // peak: その1秒の最大（dBFS）。null は中断。
+  if(series.length>=MAXSEC){stop();return}
+  const i=series.length;
+  series.push(peak===null?null:Math.round(peak));
+  if(peak===null){closeEvent();return}
+  base=baseline(series);
+  const over=peak-base;
+  if(over>=margin()){
+    if(!cur)cur={s:tsec,i0:i,last:i,p:over};
+    else{cur.last=i;if(over>cur.p)cur.p=over}
+    quiet=0;
+  }else if(cur){
+    if(++quiet>GAP)closeEvent();
+  }
+}
+function feed(db,now){
+  curDb=db;
+  if(now-lastTick>3000&&lastTick){
+    // 画面が消えていた・止められていた時間は、空白として残す
+    const miss=Math.min(Math.floor((now-secStart)/1000),MAXSEC-series.length);
+    for(let k=0;k<miss;k++)onSecond(null,secStart+k*1000);
+    secStart=now;secPeak=-100;secN=0;
+  }
+  lastTick=now;
+  // 1秒ぶんたまったら確定する。測れた点がひとつもない秒は、空白にする
+  while(now-secStart>=1000){onSecond(secN?secPeak:null,secStart);secStart+=1000;secPeak=-100;secN=0}
+  if(db>secPeak)secPeak=db;secN++;
+}
+function setPaused(p){
+  if(p===paused)return;paused=p;
+  const s=$('state');s.classList.toggle('warn',p);
+  s.textContent=p?'マイク停止中（測っていません）':'測っています';
+}
+function renderList(){
+  const ol=$('list');ol.innerHTML='';
+  events.forEach(e=>{const li=document.createElement('li');li.textContent=hms(e.s)+' から '+e.d+'秒　最大 +'+e.p;ol.appendChild(li)});
+  $('none').classList.toggle('hide',events.length>0);
+  const tot=events.reduce((a,e)=>a+e.d,0),mx=events.reduce((a,e)=>Math.max(a,e.p),0);
+  $('cnt').textContent=events.length;$('tot').textContent=dur(tot);$('mx').textContent=events.length?'+'+mx:'–';
+}
+function draw(ser,start,b,ev,m){
+  const cv=$('cv'),r=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+  if(cv.width!==Math.round(r.width*dpr)){cv.width=Math.round(r.width*dpr);cv.height=Math.round(220*dpr)}
+  const g=cv.getContext('2d'),W=cv.width,H=cv.height,L=34*dpr,R=6*dpr,T=8*dpr,B=20*dpr;
+  g.clearRect(0,0,W,H);
+  const win=+$('win').value,n=ser.length,from=win&&n>win?n-win:0,len=Math.max(win||n,n-from,10);
+  const y0=b-8,y1=b+48,X=i=>L+(i-from)/(len-1||1)*(W-L-R),Y=v=>T+(1-(Math.max(y0,Math.min(y1,v))-y0)/(y1-y0))*(H-T-B);
+  g.font=(11*dpr)+'px sans-serif';g.textBaseline='middle';
+  [0,10,20,30,40].forEach(d=>{const y=Y(b+d);g.strokeStyle='#1c2a40';g.lineWidth=1;g.beginPath();g.moveTo(L,y);g.lineTo(W-R,y);g.stroke();g.fillStyle='#6f819c';g.textAlign='right';g.fillText('+'+d,L-4*dpr,y)});
+  const ty=Y(b+m);g.strokeStyle='#ff8fb3';g.setLineDash([4*dpr,4*dpr]);g.beginPath();g.moveTo(L,ty);g.lineTo(W-R,ty);g.stroke();g.setLineDash([]);
+  // 線
+  g.lineWidth=1.5*dpr;g.strokeStyle='#7fb2ff';g.beginPath();let pen=false;
+  for(let i=from;i<n;i++){const v=ser[i];if(v===null){pen=false;continue}const x=X(i),y=Y(v);if(pen)g.lineTo(x,y);else{g.moveTo(x,y);pen=true}}
+  g.stroke();
+  // 線を越えたところをピンクで塗る
+  g.fillStyle='rgba(255,143,179,.55)';
+  for(let i=from;i<n;i++){const v=ser[i];if(v===null||v<b+m)continue;const x=X(i),w=Math.max(1.5*dpr,(W-L-R)/len);g.fillRect(x-w/2,Y(v),w,ty-Y(v))}
+  // 中断の帯
+  g.fillStyle='rgba(255,210,122,.18)';
+  for(let i=from;i<n;i++){if(ser[i]!==null)continue;const x=X(i),w=Math.max(1,(W-L-R)/len);g.fillRect(x-w/2,T,w,H-T-B)}
+  // 時刻
+  g.fillStyle='#6f819c';g.textBaseline='alphabetic';
+  g.textAlign='left';g.fillText(hms(start+from*1000),L,H-5*dpr);
+  g.textAlign='right';g.fillText(hms(start+(from+len-1)*1000),W-R,H-5*dpr);
+}
+function frame(){
+  if(running){
+    const over=Math.round(curDb-base);
+    $('now').textContent=(paused?'–':(over>=0?'+':'')+over);
+    $('now').style.color=(!paused&&over>=margin())?'var(--pink)':'var(--ink)';
+    $('clock').textContent=hms(Date.now())+'　'+dur(series.length);
+    draw(series,t0,base,events,margin());
+  }
+  requestAnimationFrame(frame);
+}
+function sessText(x){
+  const tot=x.e.reduce((a,e)=>a+e.d,0),mx=x.e.reduce((a,e)=>Math.max(a,e.p),0);
+  let s='音の大きさログ '+md(x.t0)+' '+hm(x.t0)+'〜'+hm(x.t1)+(x.memo?'［'+x.memo+'］':'')+'\n';
+  s+='静かなときより +'+x.m+' 以上：'+x.e.length+'回・合計'+dur(tot)+(x.e.length?'・最大 +'+mx:'')+'\n';
+  x.e.forEach(e=>{s+=hms(e.s)+' から '+e.d+'秒　最大 +'+e.p+'\n'});
+  s+='（数字はこの端末のマイクでの相対値。録音はしていない）';
+  return s;
+}
+function snapshot(){return {t0:t0,t1:t0+series.length*1000,memo:$('memo').value.trim(),m:margin(),b:Math.round(base),e:events.slice(),s:series.slice()}}
+function loadPast(){try{const o=JSON.parse(localStorage.getItem(KEY)||'null');return o&&Array.isArray(o.sessions)?o.sessions:[]}catch(e){return []}}
+function savePast(list){try{localStorage.setItem(KEY,JSON.stringify({sessions:list.slice(-KEEP)}))}catch(e){}}
+async function copyText(t){
+  try{await navigator.clipboard.writeText(t);return true}catch(e){
+    try{const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();const ok=document.execCommand('copy');ta.remove();return ok}catch(e2){return false}}
+}
+function renderPast(){
+  const box=$('past'),list=loadPast();box.innerHTML='';
+  if(!list.length){box.innerHTML='<p class="sub">まだありません。</p>';return}
+  list.slice().reverse().forEach(x=>{
+    const d=document.createElement('details'),sm=document.createElement('summary');
+    const tot=x.e.reduce((a,e)=>a+e.d,0);
+    sm.textContent=md(x.t0)+' '+hm(x.t0)+'〜'+hm(x.t1)+(x.memo?'［'+x.memo+'］':'')+'　'+x.e.length+'回・'+dur(tot);
+    d.appendChild(sm);
+    const ul=document.createElement('ul');
+    x.e.forEach(e=>{const li=document.createElement('li');li.textContent=hms(e.s)+' から '+e.d+'秒　最大 +'+e.p;ul.appendChild(li)});
+    if(!x.e.length){const li=document.createElement('li');li.textContent='大きい音はありませんでした';ul.appendChild(li)}
+    d.appendChild(ul);
+    const row=document.createElement('div');row.className='row';
+    const b1=document.createElement('button');b1.textContent='この回をコピー';
+    b1.onclick=async()=>{b1.textContent=(await copyText(sessText(x)))?'コピーしました':'コピーできませんでした';setTimeout(()=>b1.textContent='この回をコピー',1600)};
+    row.appendChild(b1);
+    if(!running){const b2=document.createElement('button');b2.textContent='線を見る';
+      b2.onclick=()=>{viewing=x;$('live').classList.remove('hide');$('stopBtn').classList.add('hide');$('memo').value=x.memo||'';$('memo').disabled=true;events=x.e.slice();renderList();
+        $('now').textContent='–';$('state').textContent='これまでの回';$('clock').textContent=md(x.t0)+' '+hm(x.t0)+'〜'+hm(x.t1);draw(x.s,x.t0,x.b,x.e,x.m);$('cv').scrollIntoView({block:'center'})};
+      row.appendChild(b2)}
+    d.appendChild(row);box.appendChild(d);
+  });
+}
+function begin(m){
+  mode=m;running=true;viewing=null;series=[];events=[];cur=null;quiet=0;base=-60;paused=false;
+  t0=Date.now();secStart=t0;lastTick=0;secPeak=-100;secN=0;
+  $('intro').classList.add('hide');$('live').classList.remove('hide');$('stopBtn').classList.remove('hide');
+  $('memo').disabled=false;$('memo').value='';$('state').classList.remove('warn');
+  $('state').textContent=m==='mic'?'測っています':'お試し（マイクは使っていません）';renderList();renderPast();
+}
+async function startMic(){
+  $('err').textContent='';
+  try{
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('none');
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  }catch(e){$('err').textContent='マイクを使えませんでした。ブラウザの設定で、このページにマイクを許可してください。';return}
+  const AC=window.AudioContext||window.webkitAudioContext;audioCtx=new AC();
+  try{await audioCtx.resume()}catch(e){}
+  const src=audioCtx.createMediaStreamSource(stream);analyser=audioCtx.createAnalyser();analyser.fftSize=2048;analyser.smoothingTimeConstant=0;src.connect(analyser);
+  buf=new Float32Array(analyser.fftSize);track=stream.getAudioTracks()[0];
+  begin('mic');
+  tick=setInterval(()=>{
+    setPaused(track.muted||track.readyState!=='live'||audioCtx.state!=='running');
+    if(paused)return;
+    analyser.getFloatTimeDomainData(buf);let s=0;for(let i=0;i<buf.length;i++)s+=buf[i]*buf[i];
+    const rms=Math.sqrt(s/buf.length);feed(rms>0?Math.max(-100,20*Math.log10(rms)):-100,Date.now());
+  },100);
+  try{if(navigator.wakeLock)wake=await navigator.wakeLock.request('screen')}catch(e){}
+}
+function startDemo(){
+  begin('demo');
+  tick=setInterval(()=>{
+    const t=(Date.now()-t0)/1000;let v=-58+Math.random()*4;
+    if(t%23>15&&t%23<19)v=-30+Math.random()*8;     // ときどき大きな音
+    if(t%41>30&&t%41<31.2)v=-24+Math.random()*4;   // 短い物音
+    feed(v,Date.now());
+  },100);
+}
+function stop(){
+  if(!running)return;running=false;clearInterval(tick);tick=null;closeEvent();
+  if(mode==='mic'){
+    try{stream.getTracks().forEach(t=>t.stop())}catch(e){}
+    try{audioCtx.close()}catch(e){}
+    try{if(wake)wake.release()}catch(e){}
+    if(series.length>30||events.length){const list=loadPast();list.push(snapshot());savePast(list)}
+  }
+  draw(series,t0,base,events,margin());
+  $('state').classList.remove('warn');$('state').textContent='おわり';$('stopBtn').classList.add('hide');
+  $('intro').classList.remove('hide');$('startBtn').textContent='もう一度はじめる（マイクを使います）';
+  renderPast();if(mode==='mic')$('pastWrap').open=true;
+}
+$('startBtn').onclick=startMic;$('demoBtn').onclick=startDemo;$('stopBtn').onclick=stop;
+$('copyBtn').onclick=async()=>{const x=viewing||snapshot();const ok=await copyText(sessText(x));$('copied').textContent=ok?'コピーしました。':'コピーできませんでした。';setTimeout(()=>$('copied').textContent='',1800)};
+$('margin').onchange=()=>{if(!running&&!viewing)return;if(viewing){draw(viewing.s,viewing.t0,viewing.b,viewing.e,+$('margin').value)}};
+$('win').onchange=()=>{if(viewing)draw(viewing.s,viewing.t0,viewing.b,viewing.e,viewing.m);else if(!running&&series.length)draw(series,t0,base,events,margin())};
+let armed=0;
+$('clearPast').onclick=()=>{
+  const b=$('clearPast');
+  if(Date.now()-armed<4000){try{localStorage.removeItem(KEY)}catch(e){}armed=0;b.textContent='これまでを消す';viewing=null;renderPast();return}
+  armed=Date.now();b.textContent='もう一度押すと消えます';setTimeout(()=>{if(armed&&Date.now()-armed>=4000){armed=0;b.textContent='これまでを消す'}},4100);
+};
+document.addEventListener('visibilitychange',async()=>{
+  if(running&&mode==='mic'&&document.visibilityState==='visible'){
+    try{if(audioCtx&&audioCtx.state!=='running')await audioCtx.resume()}catch(e){}
+    try{if(navigator.wakeLock)wake=await navigator.wakeLock.request('screen')}catch(e){}
+  }
+});
+window.addEventListener('pagehide',()=>{if(running&&mode==='mic')stop()});
+// 確認用（外からは使わない）
+window.__otolog={feed:(db,t)=>feed(db,t),begin:()=>begin('demo'),get:()=>({series,events,base}),stopTick:()=>{clearInterval(tick);tick=null}};
+renderPast();requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
